@@ -1,57 +1,69 @@
-<ctrl:ThemedWindow x:Class="NetThrottle.App.SettingsWindow"
+<app:AppWindow x:Class="NetThrottle.App.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:app="clr-namespace:NetThrottle.App"
+        xmlns:conv="clr-namespace:NetThrottle.App.Converters"
         xmlns:vm="clr-namespace:NetThrottle.App.ViewModels"
         xmlns:loc="clr-namespace:NetThrottle.App.Localization"
-        xmlns:ctrl="clr-namespace:NetThrottle.App.Controls"
         mc:Ignorable="d"
-        Title="{loc:Tr Settings.Title}" Width="440" SizeToContent="Height"
+        Title="{loc:Tr Settings.Title}" Width="480" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
-        Background="#FF1E1E1F" FontSize="13" TextOptions.TextFormattingMode="Ideal"
+        ShowMinimizeButton="False" ShowMaximizeButton="False"
         d:DataContext="{d:DesignInstance vm:MainViewModel}">
-    <Window.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/NetThrottle;component/Themes/DarkTheme.xaml" />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </Window.Resources>
 
-    <DockPanel>
-        <Border DockPanel.Dock="Bottom" Background="{StaticResource PanelBackgroundBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,10">
-            <Button Content="{loc:Tr Settings.Close}" HorizontalAlignment="Right" MinWidth="92" Click="OnCloseClick" />
-        </Border>
+    <StackPanel>
+        <StackPanel Margin="24,20">
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleTextBlockStyle}" Text="{loc:Tr Settings.Appearance}" />
+                    <Grid Margin="0,12,0,0">
+                        <TextBlock Text="{loc:Tr Settings.Language}" VerticalAlignment="Center" />
+                        <ComboBox HorizontalAlignment="Right" Width="200" ItemsSource="{Binding Languages}" SelectedValue="{Binding SelectedLanguage}" SelectedValuePath="Value" DisplayMemberPath="Name"
+                                  AutomationProperties.Name="{loc:Tr Settings.Language}" />
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <TextBlock Text="{loc:Tr Settings.Theme}" VerticalAlignment="Center" />
+                        <ComboBox HorizontalAlignment="Right" Width="200" ItemsSource="{Binding Themes}" SelectedValue="{Binding SelectedTheme}" SelectedValuePath="Value" DisplayMemberPath="Name"
+                                  AutomationProperties.Name="{loc:Tr Settings.Theme}" />
+                    </Grid>
+                    <Grid Margin="0,8,0,0" Visibility="{Binding SupportsGlass, Converter={conv:BoolToVisibilityConverter}}">
+                        <TextBlock Text="{loc:Tr Settings.Glass}" VerticalAlignment="Center" />
+                        <ComboBox HorizontalAlignment="Right" Width="200" ItemsSource="{Binding Glasses}" SelectedValue="{Binding SelectedGlass}" SelectedValuePath="Value" DisplayMemberPath="Name" IsEnabled="{Binding CanUseGlass}"
+                                  AutomationProperties.Name="{loc:Tr Settings.Glass}" />
+                    </Grid>
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}" Content="{loc:Tr Settings.UseMegabytes}" IsChecked="{Binding UseMegabits}" FontSize="13" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
 
-        <StackPanel Margin="18">
-            <TextBlock Text="{loc:Tr Settings.General}" FontWeight="SemiBold"
-                       Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,12" />
-            <Grid Margin="0,0,0,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="{loc:Tr Settings.Language}" VerticalAlignment="Center" />
-                <ComboBox Grid.Column="1" Height="30" ItemsSource="{Binding Languages}"
-                          SelectedItem="{Binding CurrentLanguage, Mode=TwoWay}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </Grid>
+            <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleTextBlockStyle}" Text="{loc:Tr Settings.Startup}" />
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}" Content="{loc:Tr Settings.RunAtStartup}" IsChecked="{Binding RunAtStartup}" FontSize="13" Margin="0,12,0,0" />
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}" Content="{loc:Tr Settings.StartMinimized}" IsChecked="{Binding StartMinimized}" FontSize="13" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
 
-            <TextBlock Text="{loc:Tr Settings.Startup}" FontWeight="SemiBold"
-                       Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,12" />
-            <CheckBox Content="{loc:Tr Settings.RunAtStartup}" IsChecked="{Binding RunAtStartup}" Margin="0,0,0,10" />
-            <CheckBox Content="{loc:Tr Settings.StartMinimized}" IsChecked="{Binding StartMinimized}" Margin="0,0,0,18" />
-
-            <TextBlock Text="{loc:Tr Settings.Display}" FontWeight="SemiBold"
-                       Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,12" />
-            <CheckBox Content="{loc:Tr Settings.UseMegabytes}" IsChecked="{Binding UseMegabits}" Margin="0,0,0,4" />
+            <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SectionTitleTextBlockStyle}" Text="{Binding AppVersion, StringFormat=NetThrottle v{0}, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource DescriptionTextBlockStyle}" Text="{Binding ModeText}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Center" Content="{loc:Tr Toolbar.CheckUpdates}" Command="{Binding CheckUpdateCommand}" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource DescriptionTextBlockStyle}" Text="{Binding SettingsLocation}" Margin="0,8,0,0"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding SettingsLocation}" />
+                </StackPanel>
+            </Border>
         </StackPanel>
-    </DockPanel>
-</ctrl:ThemedWindow>
+
+        <Border Style="{StaticResource DialogFooterStyle}">
+            <StackPanel Style="{StaticResource DialogButtonsPanelStyle}">
+                <Button Content="{loc:Tr Settings.Close}" Style="{StaticResource DialogButtonStyle}" IsCancel="True" Click="OnCloseClick" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</app:AppWindow>

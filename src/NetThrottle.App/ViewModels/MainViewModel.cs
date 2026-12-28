@@ -12,6 +12,9 @@ using NetThrottle.Engine;
 
 namespace NetThrottle.App.ViewModels;
 
+/// <summary>An entry of a drop-down list: the value behind it and its translated name.</summary>
+public sealed record Option<T>(T Value, string Name);
+
 /// <summary>
 /// The window's view model. The grid shows every running process (name-sorted),
 /// merged with any process that has a saved limit. Typing a cap applies it
@@ -61,6 +64,7 @@ public sealed class MainViewModel : ViewModelBase
 
         ToggleEngineCommand = new RelayCommand(() => ToggleEngine());
         RefreshProcessesCommand = new RelayCommand(RefreshProcesses);
+        ClearFilterCommand = new RelayCommand(() => Filter = string.Empty);
         ClearLimitCommand = new RelayCommand(p => { if (p is RuleViewModel r) ClearLimit(r); });
         CheckUpdateCommand = new RelayCommand(() => RequestUpdateCheck?.Invoke());
 
@@ -71,25 +75,28 @@ public sealed class MainViewModel : ViewModelBase
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _refreshTimer.Tick += (_, _) => RefreshProcesses();
         _refreshTimer.Start();
+    }
 
-        // Restore the previous run's engine state. EngineEnabled starts false so
-        // the setter fires and StatusText updates when the engine turns on.
-        if (_settings.Current.EngineEnabled)
-            ToggleEngine(forceOn: true);
+    /// <summary>Turns the engine on when it was on at the end of the previous run.</summary>
+    public void RestoreEngine()
+    {
+        if (_settings.Current.EngineEnabled) ToggleEngine(forceOn: true);
     }
 
     public ObservableCollection<RuleViewModel> Entries { get; }
     public ICollectionView EntriesView { get; }
-    public Array ProtocolOptions { get; } = Enum.GetValues(typeof(ProtocolKind));
+    public IReadOnlyList<Option<ProtocolKind>> ProtocolOptions { get; } =
+        [new(ProtocolKind.Both, "TCP + UDP"), new(ProtocolKind.Tcp, "TCP"), new(ProtocolKind.Udp, "UDP")];
 
     public bool IsPortable => SettingsPaths.IsPortable;
-    public string ModeText => SettingsPaths.IsPortable ? "Portable" : "Installed";
+    public string ModeText => _loc[SettingsPaths.IsPortable ? "Status.Portable" : "Status.Installed"];
     public string SettingsLocation => _settings.Path;
     public string AppVersion =>
         System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
 
     public ICommand ToggleEngineCommand { get; }
     public ICommand RefreshProcessesCommand { get; }
+    public ICommand ClearFilterCommand { get; }
     public ICommand ClearLimitCommand { get; }
     public ICommand CheckUpdateCommand { get; }
 
@@ -106,30 +113,70 @@ public sealed class MainViewModel : ViewModelBase
             if (SetProperty(ref _engineEnabled, value))
             {
                 OnPropertyChanged(nameof(StatusText));
-                OnPropertyChanged(nameof(ToggleButtonText));
             }
         }
     }
 
     public string StatusText => _loc[_engineEnabled ? "Status.Running" : "Status.Stopped"];
 
-    public string ToggleButtonText =>
-        (_engineEnabled ? "■  " : "▶  ") + _loc[_engineEnabled ? "Toolbar.Stop" : "Toolbar.Start"];
+    // --- Appearance ---------------------------------------------------------
 
-    public IReadOnlyList<LanguageOption> Languages => _loc.Languages;
+    public IReadOnlyList<Option<string>> Languages => _loc.Languages.Select(l => new Option<string>(l.Code, l.Name)).ToList();
 
-    public LanguageOption? CurrentLanguage
+    public string? SelectedLanguage
     {
-        get => _loc.Languages.FirstOrDefault(l => string.Equals(l.Code, _loc.CurrentCode, StringComparison.OrdinalIgnoreCase));
+        get => _loc.Languages.FirstOrDefault(l => string.Equals(l.Code, _loc.CurrentCode, StringComparison.OrdinalIgnoreCase))?.Code;
         set
         {
-            if (value is null) return;
-            _loc.SetLanguage(value.Code);
-            _settings.Current.Language = value.Code;
+            if (value is null || value == SelectedLanguage) return;
+            _settings.Current.Language = value;
             _settings.Save();
-            OnPropertyChanged();
+            _loc.SetLanguage(value);
         }
     }
+
+    public IReadOnlyList<Option<string>> Themes => Named(AppearanceService.Themes, "Theme.");
+
+    public string? SelectedTheme
+    {
+        get => _settings.Current.Theme;
+        set
+        {
+            if (value is null || value == _settings.Current.Theme) return; // null: the list is being replaced
+            _settings.Current.Theme = value;
+            ApplyAppearance();
+        }
+    }
+
+    public IReadOnlyList<Option<string>> Glasses => Named(AppearanceService.Glasses, "Glass.");
+
+    public string? SelectedGlass
+    {
+        get => _settings.Current.Glass;
+        set
+        {
+            if (value is null || value == _settings.Current.Glass) return;
+            _settings.Current.Glass = value;
+            ApplyAppearance();
+        }
+    }
+
+    public bool SupportsGlass => AppearanceService.SupportsGlass;
+
+    /// <summary>High contrast has no see-through backgrounds.</summary>
+    public bool CanUseGlass => _settings.Current.Theme != "HighContrast";
+
+    private List<Option<string>> Named(IEnumerable<string> values, string prefix) =>
+        values.Select(v => new Option<string>(v, _loc[prefix + v])).ToList();
+
+    private void ApplyAppearance()
+    {
+        AppearanceService.Apply(_settings.Current.Theme, _settings.Current.Glass);
+        _settings.Save();
+        OnPropertyChanged(nameof(CanUseGlass));
+    }
+
+    // --- Settings -----------------------------------------------------------
 
     public string Filter
     {
@@ -247,6 +294,7 @@ public sealed class MainViewModel : ViewModelBase
         row.UploadLimit = 0;
         // A cleared, already-dead row can now leave the list.
         if (!row.IsRunning) RemoveRow(row);
+        if (_showOnlyLimited) EntriesView.Refresh();
     }
 
     // --- Engine -------------------------------------------------------------
@@ -263,7 +311,7 @@ public sealed class MainViewModel : ViewModelBase
         catch (Exception ex)
         {
             EngineEnabled = false;
-            Persist();
+            if (!forceOn) Persist(); // failing once at sign-in must not switch it off for good
             Notification?.Invoke(_loc.Format("Msg.EngineFailed", ex.Message));
         }
     }
@@ -297,19 +345,13 @@ public sealed class MainViewModel : ViewModelBase
         {
             if (!_engine.IsRunning || !row.IsRunning)
             {
-                row.CurrentDownload = "—";
-                row.CurrentUpload = "—";
-                row.CurrentDownloadBps = 0;
-                row.CurrentUploadBps = 0;
+                row.SetRates(null, null);
                 continue;
             }
 
-            double down = RateFor(snapshot, row.ProcessName, Direction.Inbound, elapsed);
-            double up = RateFor(snapshot, row.ProcessName, Direction.Outbound, elapsed);
-            row.CurrentDownload = ByteFormat.Rate(down);
-            row.CurrentUpload = ByteFormat.Rate(up);
-            row.CurrentDownloadBps = down;
-            row.CurrentUploadBps = up;
+            row.SetRates(
+                RateFor(snapshot, row.ProcessName, Direction.Inbound, elapsed),
+                RateFor(snapshot, row.ProcessName, Direction.Outbound, elapsed));
         }
 
         UpdateTotals(snapshot, elapsed);
@@ -329,8 +371,13 @@ public sealed class MainViewModel : ViewModelBase
             else up += delta;
         }
 
-        TotalDownText = ByteFormat.Rate(_engine.IsRunning ? down / elapsed : 0);
-        TotalUpText = ByteFormat.Rate(_engine.IsRunning ? up / elapsed : 0);
+        SetTotals(_engine.IsRunning ? down / elapsed : 0, _engine.IsRunning ? up / elapsed : 0);
+    }
+
+    internal void SetTotals(double down, double up)
+    {
+        TotalDownText = ByteFormat.Rate(down);
+        TotalUpText = ByteFormat.Rate(up);
     }
 
     private double RateFor(IReadOnlyDictionary<(string Process, Direction Direction), long> snapshot, string process, Direction direction, double elapsed)
@@ -342,7 +389,7 @@ public sealed class MainViewModel : ViewModelBase
 
     private void OnEngineFaulted(Exception ex)
     {
-        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             EngineEnabled = false;
             Persist();
@@ -353,14 +400,26 @@ public sealed class MainViewModel : ViewModelBase
     private void OnLanguageChanged()
     {
         OnPropertyChanged(nameof(StatusText));
-        OnPropertyChanged(nameof(ToggleButtonText));
-        OnPropertyChanged(nameof(CurrentLanguage));
+        OnPropertyChanged(nameof(ModeText));
+        OnPropertyChanged(nameof(SelectedLanguage));
+
+        // The names in the lists change; a list that is replaced clears its selection first.
+        OnPropertyChanged(nameof(Themes));
+        OnPropertyChanged(nameof(SelectedTheme));
+        OnPropertyChanged(nameof(Glasses));
+        OnPropertyChanged(nameof(SelectedGlass));
+    }
+
+    /// <summary>Freezes the list (for screenshots).</summary>
+    internal void StopTimers()
+    {
+        _statsTimer.Stop();
+        _refreshTimer.Stop();
     }
 
     public void Shutdown()
     {
-        _statsTimer.Stop();
-        _refreshTimer.Stop();
+        StopTimers();
         _engine.Stop();
         Persist();
     }

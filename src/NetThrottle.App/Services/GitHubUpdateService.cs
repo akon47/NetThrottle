@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -15,8 +16,8 @@ public interface IUpdateService
     /// <summary>Queries GitHub for the latest release and compares it to the running version.</summary>
     Task<UpdateCheckResult> CheckAsync(CancellationToken ct = default);
 
-    /// <summary>Downloads the Setup.exe asset to a temp file and returns its path.
-    /// Progress is reported as a fraction 0–1.</summary>
+    /// <summary>Downloads the Setup.exe asset to a protected temp file, checks its hash and
+    /// returns its path. Progress is reported as a fraction 0–1.</summary>
     Task<string> DownloadAsync(UpdateCheckResult update, IProgress<double>? progress, CancellationToken ct = default);
 
     /// <summary>Launches the downloaded installer elevated. The caller should exit afterwards.</summary>
@@ -72,6 +73,8 @@ public sealed class GitHubUpdateService : IUpdateService
             ReleasePageUrl = release.HtmlUrl,
             SetupAssetUrl = setup?.BrowserDownloadUrl,
             SetupAssetName = setup?.Name,
+            SetupAssetSha256 = setup?.Digest is { } digest && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+                ? digest["sha256:".Length..] : null,
         };
     }
 
@@ -80,9 +83,18 @@ public sealed class GitHubUpdateService : IUpdateService
         if (update.SetupAssetUrl is null)
             throw new InvalidOperationException("The release has no installer asset.");
 
-        string fileName = update.SetupAssetName ?? $"NetThrottle_{update.Tag}_Setup.exe";
-        string target = Path.Combine(Path.GetTempPath(), fileName);
+        if (update.SetupAssetSha256 is null)
+            throw new InvalidOperationException("The release does not say what its installer should look like.");
+
+        string target = Path.Combine(ProtectedTempFolder.Create(), "NetThrottle_Setup.exe");
         await DownloadToFileAsync(update.SetupAssetUrl, target, progress, ct).ConfigureAwait(false);
+
+        await using (var file = File.OpenRead(target))
+        {
+            string actual = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
+            if (!actual.Equals(update.SetupAssetSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The downloaded installer is damaged (its checksum does not match).");
+        }
         return target;
     }
 
@@ -153,5 +165,6 @@ public sealed class GitHubUpdateService : IUpdateService
 
     private sealed record AssetDto(
         [property: JsonPropertyName("name")] string? Name,
-        [property: JsonPropertyName("browser_download_url")] string? BrowserDownloadUrl);
+        [property: JsonPropertyName("browser_download_url")] string? BrowserDownloadUrl,
+        [property: JsonPropertyName("digest")] string? Digest);
 }

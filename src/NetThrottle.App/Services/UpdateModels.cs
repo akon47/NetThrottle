@@ -16,6 +16,9 @@ public sealed class UpdateCheckResult
     public string? SetupAssetUrl { get; init; }
     public string? SetupAssetName { get; init; }
 
+    /// <summary>SHA-256 of that asset as GitHub computed it (hex).</summary>
+    public string? SetupAssetSha256 { get; init; }
+
     public static UpdateCheckResult UpToDate(Version current) =>
         new() { IsUpdateAvailable = false, CurrentVersion = current, LatestVersion = current };
 }

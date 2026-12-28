@@ -6,12 +6,14 @@ namespace NetThrottle.Core.RateLimiting;
 /// Classic token-bucket rate limiter. Tokens represent bytes. Refills
 /// continuously at <see cref="RatePerSec"/> up to a burst capacity.
 ///
-/// Thread-safe. Designed to be called from the packet pump: ask
-/// <see cref="TryConsume"/> for the packet length; if it returns false the
-/// caller should delay or queue the packet until tokens are available.
+/// Thread-safe. Designed to be called from the packet pumps: ask
+/// <see cref="TryReserve"/> for each packet and release it after the returned delay.
 /// </summary>
 public sealed class TokenBucket
 {
+    private const double MaxQueueSeconds = 2;
+    private const long MinQueueBytes = 128 * 1024;
+
     private readonly object _gate = new();
     private double _tokens;
     private long _lastTicks;
@@ -33,6 +35,13 @@ public sealed class TokenBucket
     /// <summary>Maximum tokens the bucket can hold.</summary>
     public double Capacity => Math.Max(RatePerSec * BurstSeconds, 1);
 
+    /// <summary>
+    /// How many bytes may wait at most. A sender that slows down when it has to wait (TCP)
+    /// stays far below; one that does not (a UDP stream above the limit) would otherwise fill
+    /// the memory and be played back minutes late.
+    /// </summary>
+    public double QueueLimit => Math.Max(RatePerSec * MaxQueueSeconds, MinQueueBytes);
+
     public void UpdateRate(long ratePerSec)
     {
         lock (_gate)
@@ -44,43 +53,23 @@ public sealed class TokenBucket
     }
 
     /// <summary>
-    /// Try to consume <paramref name="bytes"/> tokens. Returns true and debits
-    /// the bucket when enough tokens exist; otherwise returns false and reports
-    /// how long until the request could be satisfied.
+    /// Books <paramref name="bytes"/>, letting the bucket go negative, and returns how long to
+    /// hold the packet back so the average rate is honored. This models a shaping queue:
+    /// packets are spread out in time, and refused (false) only when <see cref="QueueLimit"/>
+    /// bytes are waiting already.
     /// </summary>
-    public bool TryConsume(long bytes, out TimeSpan retryAfter)
+    public bool TryReserve(long bytes, out TimeSpan delay)
     {
         lock (_gate)
         {
             Refill();
-            if (_tokens >= bytes)
-            {
-                _tokens -= bytes;
-                retryAfter = TimeSpan.Zero;
-                return true;
-            }
+            delay = TimeSpan.Zero;
+            if (RatePerSec <= 0) return true;
+            if (_tokens < 0 && bytes - _tokens > QueueLimit) return false;
 
-            double deficit = bytes - _tokens;
-            double seconds = RatePerSec > 0 ? deficit / RatePerSec : double.MaxValue;
-            retryAfter = TimeSpan.FromSeconds(Math.Min(seconds, 1.0));
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Admit <paramref name="bytes"/> unconditionally, letting the bucket go
-    /// negative, and return how long the caller should delay before releasing
-    /// the packet so the average rate is honored. This models a shaping queue:
-    /// packets are never dropped, only spread out in time.
-    /// </summary>
-    public TimeSpan Reserve(long bytes)
-    {
-        lock (_gate)
-        {
-            Refill();
             _tokens -= bytes;
-            if (_tokens >= 0 || RatePerSec <= 0) return TimeSpan.Zero;
-            return TimeSpan.FromSeconds(-_tokens / RatePerSec);
+            if (_tokens < 0) delay = TimeSpan.FromSeconds(-_tokens / RatePerSec);
+            return true;
         }
     }
 

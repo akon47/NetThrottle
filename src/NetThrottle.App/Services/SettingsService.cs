@@ -1,3 +1,4 @@
+using System.IO;
 using NetThrottle.Core.Settings;
 
 namespace NetThrottle.App.Services;
@@ -27,5 +28,17 @@ public sealed class SettingsService : ISettingsService
 
     public string Path => _store.Path;
 
-    public void Save() => _store.Save(Current);
+    /// <summary>Saves the settings. A disk that cannot be written to must not take the app down
+    /// while it is shaping traffic; the next change tries again.</summary>
+    public void Save()
+    {
+        try
+        {
+            _store.Save(Current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Saving the settings failed: " + ex.Message);
+        }
+    }
 }

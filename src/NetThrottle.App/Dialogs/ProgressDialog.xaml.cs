@@ -1,14 +1,13 @@
 using System.Globalization;
 using System.Threading;
 using System.Windows;
-using NetThrottle.App.Controls;
 using NetThrottle.App.Localization;
 
 namespace NetThrottle.App.Dialogs;
 
 /// <summary>Modeless themed progress dialog with a cancel button, used for the
 /// update download. Cancelling signals <see cref="Token"/> and closes the dialog.</summary>
-public partial class ProgressDialog : ThemedWindow
+public partial class ProgressDialog : AppWindow
 {
     private readonly CancellationTokenSource _cts = new();
 
@@ -29,9 +28,12 @@ public partial class ProgressDialog : ThemedWindow
         PercentText.Text = percent.ToString("0", CultureInfo.InvariantCulture) + "%";
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e)
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>However it is closed, a download that is still running ends with it.</summary>
+    protected override void OnClosed(EventArgs e)
     {
         _cts.Cancel();
-        Close();
+        base.OnClosed(e);
     }
 }

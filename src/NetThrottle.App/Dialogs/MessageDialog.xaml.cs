@@ -1,14 +1,13 @@
 using System.Windows;
-using NetThrottle.App.Controls;
 using NetThrottle.App.Localization;
 
 namespace NetThrottle.App.Dialogs;
 
 public enum MessageKind { Info, Error, Question }
 
-/// <summary>Dark, themed replacement for the system message box. Question shows
+/// <summary>Themed replacement for the system message box. Question shows
 /// Yes/No (returns true on Yes); Info/Error show a single OK.</summary>
-public partial class MessageDialog : ThemedWindow
+public partial class MessageDialog : AppWindow
 {
     public MessageDialog(string title, string message, MessageKind kind)
     {
@@ -18,7 +17,13 @@ public partial class MessageDialog : ThemedWindow
         Title = title;
         MessageText.Text = message;
 
+        // Segoe Fluent Icons: error badge, question, info.
+        Glyph.Text = kind switch { MessageKind.Error => "\uEA39", MessageKind.Question => "\uE9CE", _ => "\uE946" };
+        Glyph.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty,
+            kind == MessageKind.Error ? "DangerBrush" : "AccentTextBrush");
+
         bool question = kind == MessageKind.Question;
+        if (!question) PrimaryButton.IsCancel = true; // Escape closes it too
         PrimaryButton.Content = loc[question ? "Dialog.Yes" : "Dialog.Ok"];
         if (question)
         {

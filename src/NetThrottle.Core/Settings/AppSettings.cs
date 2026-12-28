@@ -14,7 +14,13 @@ public sealed class AppSettings
     /// <summary>Selected UI language code (locale file name, e.g. "en", "ko"). Null = follow the OS.</summary>
     public string? Language { get; set; }
 
-    /// <summary>Show limits in MB/s instead of KB/s.</summary>
+    /// <summary>"System", "Dark", "Light" or "HighContrast".</summary>
+    public string Theme { get; set; } = "System";
+
+    /// <summary>Window background material: "None", "Mica" or "Acrylic".</summary>
+    public string Glass { get; set; } = "None";
+
+    /// <summary>Show limits in Mbps instead of Kbps.</summary>
     public bool UnitMegabytes { get; set; }
 
     /// <summary>Start hidden in the tray instead of showing the window.</summary>

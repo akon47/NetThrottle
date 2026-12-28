@@ -13,41 +13,34 @@ internal static class IpHelperNative
     public const int AF_INET = 2;
     public const int AF_INET6 = 23;
 
-    // TCP_TABLE_OWNER_PID_ALL = 5, UDP_TABLE_OWNER_PID = 1
     public const int TCP_TABLE_OWNER_PID_ALL = 5;
     public const int UDP_TABLE_OWNER_PID = 1;
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MIB_TCPROW_OWNER_PID
-    {
-        public uint State;
-        public uint LocalAddr;
-        public uint LocalPort;   // network byte order, low 16 bits
-        public uint RemoteAddr;
-        public uint RemotePort;
-        public uint OwningPid;
-    }
+    public const uint ERROR_INSUFFICIENT_BUFFER = 122;
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct MIB_UDPROW_OWNER_PID
-    {
-        public uint LocalAddr;
-        public uint LocalPort;   // network byte order, low 16 bits
-        public uint OwningPid;
-    }
+    /// <summary>Where a MIB_*ROW_OWNER_PID keeps its local port (network byte order) and process id.</summary>
+    public readonly record struct RowLayout(int Size, int PortOffset, int PidOffset);
 
-    [DllImport(Dll, SetLastError = true)]
+    // State, LocalAddr, LocalPort, RemoteAddr, RemotePort, OwningPid
+    public static readonly RowLayout Tcp4Row = new(24, 8, 20);
+
+    // LocalAddr[16], LocalScopeId, LocalPort, RemoteAddr[16], RemoteScopeId, RemotePort, State, OwningPid
+    public static readonly RowLayout Tcp6Row = new(56, 20, 52);
+
+    // LocalAddr, LocalPort, OwningPid
+    public static readonly RowLayout Udp4Row = new(12, 4, 8);
+
+    // LocalAddr[16], LocalScopeId, LocalPort, OwningPid
+    public static readonly RowLayout Udp6Row = new(28, 20, 24);
+
+    public delegate uint GetTable(
+        nint table, ref int size, bool sort, int ipVersion, int tableClass, uint reserved);
+
+    [DllImport(Dll)]
     public static extern uint GetExtendedTcpTable(
-        nint pTcpTable, ref int dwOutBufLen, bool sort, int ipVersion, int tableClass, uint reserved);
+        nint table, ref int size, bool sort, int ipVersion, int tableClass, uint reserved);
 
-    [DllImport(Dll, SetLastError = true)]
+    [DllImport(Dll)]
     public static extern uint GetExtendedUdpTable(
-        nint pUdpTable, ref int dwOutBufLen, bool sort, int ipVersion, int tableClass, uint reserved);
-
-    /// <summary>WinDivert/IP Helper store ports big-endian; convert the low word to host order.</summary>
-    public static ushort PortToHost(uint networkPort)
-    {
-        ushort p = (ushort)(networkPort & 0xFFFF);
-        return (ushort)((p >> 8) | (p << 8));
-    }
+        nint table, ref int size, bool sort, int ipVersion, int tableClass, uint reserved);
 }

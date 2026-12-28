@@ -5,7 +5,7 @@ namespace NetThrottle.Engine;
 /// <summary>Lightweight read-only parser for the few header fields the engine needs.</summary>
 internal static class PacketParser
 {
-    public readonly record struct PacketInfo(ProtocolKind Protocol, ushort SrcPort, ushort DstPort);
+    public readonly record struct PacketInfo(ProtocolKind Protocol, bool IsIPv6, ushort SrcPort, ushort DstPort);
 
     private const byte ProtoTcp = 6;
     private const byte ProtoUdp = 17;
@@ -62,7 +62,7 @@ internal static class PacketParser
 
         ushort src = (ushort)((packet[transportOffset] << 8) | packet[transportOffset + 1]);
         ushort dst = (ushort)((packet[transportOffset + 2] << 8) | packet[transportOffset + 3]);
-        info = new PacketInfo(kind, src, dst);
+        info = new PacketInfo(kind, version == 6, src, dst);
         return true;
     }
 }

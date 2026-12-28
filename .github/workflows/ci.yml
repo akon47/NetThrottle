@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main, master, develop, 'ci/**' ]
   pull_request:
     branches: [ main, master, develop ]
 
@@ -17,10 +17,27 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore
         run: dotnet restore NetThrottle.sln
 
       - name: Build
         run: dotnet build NetThrottle.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/NetThrottle.Tests/NetThrottle.Tests.csproj -c Release
+
+      # The runner is an administrator, so the real driver can be tried out here.
+      - name: Fetch WinDivert
+        uses: ./.github/actions/fetch-windivert
+        with:
+          destination: windivert-files
+
+      - name: Engine smoke test (real driver)
+        shell: pwsh
+        run: |
+          dotnet publish tools/NetThrottle.SmokeTest/NetThrottle.SmokeTest.csproj -c Release -o smoke
+          Copy-Item windivert-files/* smoke/
+          & ./smoke/NetThrottle.SmokeTest.exe
+          if ($LASTEXITCODE -ne 0) { throw "The smoke test failed ($LASTEXITCODE)." }

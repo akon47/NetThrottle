@@ -14,8 +14,9 @@ namespace NetThrottle.Engine;
 ///   essentially no impact on throughput.
 /// * <b>Divert</b> (at least one limit): packets are intercepted at the network
 ///   layer, attributed to a process, and released through a per-(process,
-///   direction) <see cref="TokenBucket"/>. Nothing is dropped — packets are only
-///   delayed to honor the configured average rate.
+///   direction) <see cref="TokenBucket"/>: packets are delayed, in order, to honor
+///   the configured average rate. Only when a sender keeps ignoring the limit is the
+///   excess dropped, the way a router does it, so that the queue stays bounded.
 ///
 /// WinDivert filters by port/IP (not by process), so a single handle carries all
 /// TCP/UDP traffic; a pool of pump threads drains it in parallel (Recv/Send are
@@ -35,14 +36,16 @@ public sealed class PacketEngine : IDisposable
     private readonly ConcurrentDictionary<(string Process, Direction Direction), TokenBucket> _buckets = new(KeyCmp);
     private readonly ConcurrentDictionary<(string Process, Direction Direction), long> _traffic = new(KeyCmp);
     private readonly List<Thread> _pumps = new();
+    private DelayedSender<QueuedPacket>? _delayed;
 
     private volatile IReadOnlyList<ThrottleRule> _rules = Array.Empty<ThrottleRule>();
     private nint _handle = WinDivertNative.InvalidHandle;
     private volatile bool _running;
-    private volatile bool _closing;
     private bool _diverting;
 
-    /// <summary>Raised when a pump thread terminates because of a native error.</summary>
+    private readonly record struct QueuedPacket(byte[] Data, WinDivertNative.Address Address);
+
+    /// <summary>Raised (on a worker thread) when the engine had to stop because of a native error.</summary>
     public event Action<Exception>? Faulted;
 
     public bool IsRunning => _running;
@@ -78,21 +81,19 @@ public sealed class PacketEngine : IDisposable
         {
             if (_running) return;
             WinDivertNative.EnsureInitialized();
-            _running = true;
             OpenPumpLocked(NeedDivert());
+            _running = true;
         }
     }
 
     public void Stop()
     {
-        Thread[] pumps;
         lock (_gate)
         {
             if (!_running) return;
             _running = false;
-            pumps = ClosePumpLocked();
+            ClosePumpLocked();
         }
-        JoinAll(pumps);
     }
 
     private bool NeedDivert()
@@ -105,7 +106,7 @@ public sealed class PacketEngine : IDisposable
 
     private void ReopenPumpLocked(bool divert)
     {
-        JoinAll(ClosePumpLocked());
+        ClosePumpLocked();
         try
         {
             OpenPumpLocked(divert);
@@ -113,7 +114,7 @@ public sealed class PacketEngine : IDisposable
         catch (Exception ex)
         {
             _running = false;
-            Faulted?.Invoke(ex);
+            ThreadPool.QueueUserWorkItem(_ => Faulted?.Invoke(ex));
         }
     }
 
@@ -139,15 +140,15 @@ public sealed class PacketEngine : IDisposable
 
         _handle = handle;
         _diverting = divert;
-        _closing = false;
+        _delayed = divert ? new DelayedSender<QueuedPacket>(packet => Send(handle, packet), "NetThrottle.Delayed") : null;
 
         // One thread is plenty for sniffing; use a small pool to parallelize the
         // heavier divert path (parse + attribute + re-inject) across cores.
         int count = divert ? Math.Clamp(Environment.ProcessorCount - 1, 2, 8) : 1;
-        _pumps.Clear();
         for (int i = 0; i < count; i++)
         {
-            var thread = new Thread(() => PumpLoop(handle, divert))
+            var delayed = _delayed;
+            var thread = new Thread(() => PumpLoop(handle, delayed))
             {
                 IsBackground = true,
                 Name = (divert ? "NetThrottle.Divert." : "NetThrottle.Sniff.") + i,
@@ -157,29 +158,45 @@ public sealed class PacketEngine : IDisposable
         }
     }
 
-    /// <summary>Closes the handle (unblocking every Recv) and returns the pump threads to join outside the lock.</summary>
-    private Thread[] ClosePumpLocked()
+    /// <summary>
+    /// Takes the engine off the network without losing a packet: no new packets are captured,
+    /// the pumps finish the ones already captured, the delayed ones are sent, and only then is
+    /// the handle closed.
+    /// </summary>
+    private void ClosePumpLocked()
     {
-        Thread[] pumps = _pumps.ToArray();
+        if (_handle == WinDivertNative.InvalidHandle) return;
+
+        WinDivertNative.WinDivertShutdown(_handle, WinDivertNative.ShutdownHow.Receive);
+        foreach (var pump in _pumps)
+            pump.Join(TimeSpan.FromSeconds(2));
         _pumps.Clear();
-        if (_handle != WinDivertNative.InvalidHandle)
+
+        _delayed?.Dispose();
+        _delayed = null;
+
+        WinDivertNative.WinDivertClose(_handle);
+        _handle = WinDivertNative.InvalidHandle;
+    }
+
+    /// <summary>
+    /// A pump died. While a diverting handle stays open without anybody reading it, the whole
+    /// PC is offline, so the engine is taken down right away.
+    /// </summary>
+    private void Fail(nint handle, Exception ex) => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        lock (_gate)
         {
-            _closing = true;
-            WinDivertNative.WinDivertClose(_handle);
-            _handle = WinDivertNative.InvalidHandle;
+            if (!_running || _handle != handle) return;
+            _running = false;
+            ClosePumpLocked();
         }
-        return pumps;
-    }
+        Faulted?.Invoke(ex);
+    });
 
-    private static void JoinAll(Thread[]? pumps)
+    private void PumpLoop(nint handle, DelayedSender<QueuedPacket>? delayed)
     {
-        if (pumps is null) return;
-        foreach (var t in pumps)
-            t.Join(TimeSpan.FromSeconds(2));
-    }
-
-    private void PumpLoop(nint handle, bool divert)
-    {
+        bool divert = delayed is not null;
         const int bufferSize = 262144; // 256 KB holds many packets per syscall
         const int maxPackets = 255;    // WinDivert batch limit
 
@@ -195,7 +212,12 @@ public sealed class PacketEngine : IDisposable
                 uint addrLen = (uint)(addrs.Length * AddressSize);
                 if (!WinDivertNative.WinDivertRecvEx(handle, buffer, (uint)buffer.Length, out uint recvLen,
                         0, addrs, ref addrLen, nint.Zero))
-                    break; // handle closed (mode switch / stop) or a fatal error
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error is WinDivertNative.ERROR_NO_DATA or WinDivertNative.ERROR_INVALID_HANDLE or WinDivertNative.ERROR_OPERATION_ABORTED)
+                        return; // shut down (mode switch / stop)
+                    throw new InvalidOperationException($"Reading packets failed. Win32 error {error}.");
+                }
 
                 int count = (int)(addrLen / (uint)AddressSize);
                 int offset = 0, sendBytes = 0, sendCount = 0;
@@ -205,20 +227,22 @@ public sealed class PacketEngine : IDisposable
                     int plen = PacketParser.TotalLength(buffer.AsSpan(offset, (int)recvLen - offset));
                     if (plen <= 0 || offset + plen > recvLen) break;
 
-                    TimeSpan delay = Process(buffer.AsSpan(offset, plen), addrs[i], divert);
+                    var bucket = Process(buffer.AsSpan(offset, plen), addrs[i], divert);
 
                     if (divert)
                     {
-                        if (delay <= TimeSpan.Zero)
+                        if (bucket is null)
                         {
                             // Re-inject immediately as part of one batched send.
                             Array.Copy(buffer, offset, sendBuffer!, sendBytes, plen);
                             sendAddrs![sendCount++] = addrs[i];
                             sendBytes += plen;
                         }
-                        else
+                        else if (bucket.TryReserve(plen, out TimeSpan delay))
                         {
-                            ScheduleSend(handle, buffer.AsSpan(offset, plen).ToArray(), (uint)plen, addrs[i], delay);
+                            // Every packet of a limited process takes this way, due or not,
+                            // so that none overtakes one that is still waiting.
+                            delayed!.Enqueue(new QueuedPacket(buffer.AsSpan(offset, plen).ToArray(), addrs[i]), delay);
                         }
                     }
 
@@ -232,23 +256,23 @@ public sealed class PacketEngine : IDisposable
                         0, sendAddrs!, (uint)(sendCount * AddressSize), nint.Zero);
             }
         }
-        catch (Exception ex) when (_running && !_closing)
+        catch (Exception ex)
         {
-            _running = false;
-            Faulted?.Invoke(ex);
+            Fail(handle, ex);
         }
     }
 
-    private TimeSpan Process(ReadOnlySpan<byte> packet, WinDivertNative.Address addr, bool divert)
+    /// <summary>Counts the packet and returns the bucket it has to pass, or null when it is not limited.</summary>
+    private TokenBucket? Process(ReadOnlySpan<byte> packet, WinDivertNative.Address addr, bool divert)
     {
         if (!PacketParser.TryParse(packet, out var info))
-            return TimeSpan.Zero;
+            return null;
 
         var direction = addr.IsOutbound ? Direction.Outbound : Direction.Inbound;
         ushort localPort = addr.IsOutbound ? info.SrcPort : info.DstPort;
-        string? process = _portMap.ResolveProcessName(info.Protocol, localPort);
+        string? process = _portMap.ResolveProcessName(info.Protocol, info.IsIPv6, localPort);
         if (process is not { Length: > 0 })
-            return TimeSpan.Zero;
+            return null;
 
         var key = (process, direction);
         long len = packet.Length;
@@ -258,9 +282,9 @@ public sealed class PacketEngine : IDisposable
             FindRule(process, info.Protocol) is { } rule &&
             rule.LimitsDirection(direction) &&
             _buckets.TryGetValue(key, out var bucket))
-            return bucket.Reserve(len);
+            return bucket;
 
-        return TimeSpan.Zero;
+        return null;
     }
 
     private ThrottleRule? FindRule(string process, ProtocolKind protocol)
@@ -274,17 +298,10 @@ public sealed class PacketEngine : IDisposable
         return null;
     }
 
-    private void ScheduleSend(nint handle, byte[] packet, uint len, WinDivertNative.Address addr, TimeSpan delay)
+    private static void Send(nint handle, QueuedPacket packet)
     {
-        var copy = packet.AsSpan(0, (int)len).ToArray(); // pump buffer is reused on the next Recv
-        var addrCopy = addr;
-        _ = Task.Delay(delay).ContinueWith(_ => SendPacket(handle, copy, len, addrCopy), TaskScheduler.Default);
-    }
-
-    private static void SendPacket(nint handle, byte[] packet, uint len, WinDivertNative.Address addr)
-    {
-        if (handle == WinDivertNative.InvalidHandle) return;
-        WinDivertNative.WinDivertSend(handle, packet, len, out _, ref addr);
+        var address = packet.Address;
+        WinDivertNative.WinDivertSend(handle, packet.Data, (uint)packet.Data.Length, out _, ref address);
     }
 
     private void UpsertBucket(string process, Direction direction, long ratePerSec)

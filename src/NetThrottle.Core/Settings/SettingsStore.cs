@@ -25,7 +25,15 @@ public sealed class SettingsStore
         {
             if (!File.Exists(Path)) return new AppSettings();
             string json = File.ReadAllText(Path);
-            return JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+            settings.Rules = (settings.Rules ?? []).Where(r => !string.IsNullOrWhiteSpace(r?.ProcessName)).ToList();
+            return settings;
+        }
+        catch (JsonException)
+        {
+            // Start over, but keep the unreadable file: the next save would overwrite it.
+            try { File.Copy(Path, Path + ".bad", overwrite: true); } catch { /* best effort */ }
+            return new AppSettings();
         }
         catch
         {
@@ -38,6 +46,10 @@ public sealed class SettingsStore
         string? dir = System.IO.Path.GetDirectoryName(Path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         string json = JsonSerializer.Serialize(settings, Options);
-        File.WriteAllText(Path, json);
+
+        // Written aside and moved into place, so a crash or a full disk cannot leave half a file.
+        string temp = Path + ".tmp";
+        File.WriteAllText(temp, json);
+        File.Move(temp, Path, overwrite: true);
     }
 }

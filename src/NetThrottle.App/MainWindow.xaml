@@ -1,111 +1,115 @@
-<ctrl:ThemedWindow x:Class="NetThrottle.App.MainWindow"
+<app:AppWindow x:Class="NetThrottle.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:app="clr-namespace:NetThrottle.App"
         xmlns:vm="clr-namespace:NetThrottle.App.ViewModels"
         xmlns:conv="clr-namespace:NetThrottle.App.Converters"
         xmlns:loc="clr-namespace:NetThrottle.App.Localization"
-        xmlns:ctrl="clr-namespace:NetThrottle.App.Controls"
         xmlns:common="clr-namespace:NetThrottle.App.Common"
         mc:Ignorable="d"
-        Title="NetThrottle" Height="600" Width="1020" MinWidth="860" MinHeight="440"
-        WindowStartupLocation="CenterScreen"
-        FontSize="13" Background="#FF1E1E1F" Icon="/icon.ico"
-        TextOptions.TextFormattingMode="Ideal"
+        Title="NetThrottle" Height="620" Width="1040" MinWidth="880" MinHeight="440"
+        WindowStartupLocation="CenterScreen" Icon="/icon.ico"
         d:DataContext="{d:DesignInstance vm:MainViewModel}">
-    <Window.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/NetThrottle;component/Themes/DarkTheme.xaml" />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </Window.Resources>
+    <app:AppWindow.Resources>
+        <Style x:Key="LimitBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MaxLength" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RateTextStyle" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="MutedTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryForegroundBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ToolbarIconButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+    </app:AppWindow.Resources>
 
     <DockPanel>
 
         <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" Background="{StaticResource PanelBackgroundBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,10">
-            <DockPanel LastChildFill="False">
-                <Button DockPanel.Dock="Left" Command="{Binding ToggleEngineCommand}" Content="{Binding ToggleButtonText}"
-                        Padding="16,6" FontWeight="Bold" BorderThickness="0" Foreground="White" Cursor="Hand">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Background" Value="#FF2E7D32" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="4"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding EngineEnabled}" Value="True">
-                                    <Setter Property="Background" Value="#FFC62828" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
+        <DockPanel DockPanel.Dock="Top" Margin="16,12,12,12" LastChildFill="False">
+            <Grid DockPanel.Dock="Left" MinWidth="96">
+                <Button Command="{Binding ToggleEngineCommand}" Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{Binding EngineEnabled, Converter={conv:BoolToVisibilityConverter}, ConverterParameter=Invert}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconTextBlockStyle}" FontSize="12" Text="&#xE768;" Margin="0,0,8,0" />
+                        <TextBlock Text="{loc:Tr Toolbar.Start}" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
+                <Button Command="{Binding ToggleEngineCommand}" Style="{StaticResource DangerButtonStyle}"
+                        Visibility="{Binding EngineEnabled, Converter={conv:BoolToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconTextBlockStyle}" FontSize="12" Text="&#xE71A;" Margin="0,0,8,0" />
+                        <TextBlock Text="{loc:Tr Toolbar.Stop}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
 
-                <TextBlock DockPanel.Dock="Left" Text="{Binding StatusText}" Foreground="{StaticResource TextPrimaryBrush}"
-                           VerticalAlignment="Center" Margin="14,0,0,0" FontWeight="SemiBold" />
+            <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="16,1,0,0" VerticalAlignment="Center">
+                <Ellipse.Style>
+                    <Style TargetType="Ellipse">
+                        <Setter Property="Fill" Value="{DynamicResource SecondaryForegroundBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding EngineEnabled}" Value="True">
+                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Ellipse.Style>
+            </Ellipse>
+            <TextBlock DockPanel.Dock="Left" Text="{Binding StatusText}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
 
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="18,0,0,0">
-                    <TextBlock Text="{loc:Tr Toolbar.Filter}" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox Width="200" VerticalAlignment="Center" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" />
-                </StackPanel>
-
-                <CheckBox DockPanel.Dock="Left" Content="{loc:Tr Toolbar.LimitedOnly}" VerticalAlignment="Center" Margin="16,0,0,0"
-                          IsChecked="{Binding ShowOnlyLimited}" />
-
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Content="{loc:Tr Toolbar.RefreshApps}" Command="{Binding RefreshProcessesCommand}" Margin="6,0" />
-                    <Button Content="{loc:Tr Toolbar.CheckUpdates}" Command="{Binding CheckUpdateCommand}" Margin="6,0" />
-                    <Button Content="{loc:Tr Toolbar.Settings}" Click="OnSettingsClick" Margin="6,0" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarIconButtonStyle}" Content="&#xE713;" Click="OnSettingsClick"
+                    ToolTip="{loc:Tr Toolbar.Settings}" AutomationProperties.Name="{loc:Tr Toolbar.Settings}" />
+            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarIconButtonStyle}" Content="&#xE72C;" Command="{Binding RefreshProcessesCommand}"
+                    ToolTip="{loc:Tr Toolbar.RefreshApps}" AutomationProperties.Name="{loc:Tr Toolbar.RefreshApps}" />
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource SearchBoxStyle}" Width="220" Margin="16,0,4,0" Tag="{loc:Tr Toolbar.Filter}"
+                     Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Tr Toolbar.Filter}">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Escape" Command="{Binding ClearFilterCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
+            <CheckBox DockPanel.Dock="Right" Content="{loc:Tr Toolbar.LimitedOnly}" VerticalAlignment="Center" IsChecked="{Binding ShowOnlyLimited}" />
+        </DockPanel>
 
         <!-- Status bar -->
-        <Border DockPanel.Dock="Bottom" Background="{StaticResource PanelBackgroundBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,6">
-            <DockPanel LastChildFill="False">
-                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource TextMutedBrush}">
-                    <Run Text="{loc:Tr Status.Mode}" />
-                    <Run Text="{Binding ModeText, Mode=OneWay}" FontWeight="SemiBold" />
-                </TextBlock>
-                <TextBlock Text="{Binding SettingsLocation}" VerticalAlignment="Center" Margin="16,0,0,0"
-                           Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
-                           MaxWidth="560" ToolTip="{Binding SettingsLocation}" />
-                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource TextMutedBrush}" DockPanel.Dock="Right">
-                    <Run Text="v" /><Run Text="{Binding AppVersion, Mode=OneWay}" />
-                </TextBlock>
-                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,18,0">
-                    <Run Text="Σ" Foreground="{StaticResource TextMutedBrush}" /><Run Text="  ↓ " Foreground="{StaticResource DownArrowBrush}" /><Run Text="{Binding TotalDownText, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" /><Run Text="    ↑ " Foreground="{StaticResource UpArrowBrush}" /><Run Text="{Binding TotalUpText, Mode=OneWay}" Foreground="{StaticResource TextPrimaryBrush}" />
-                </TextBlock>
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Height="33" Padding="16,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource MutedTextStyle}" Text="{Binding AppVersion, StringFormat=v{0}, Mode=OneWay}" Margin="24,0,0,0" />
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12" Text="{Binding TotalUpText}" MinWidth="72" />
+                <Path DockPanel.Dock="Right" Data="{StaticResource UpArrowGeometry}" Fill="{DynamicResource UploadBrush}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="12" Text="{Binding TotalDownText}" MinWidth="72" />
+                <Path DockPanel.Dock="Right" Data="{StaticResource DownArrowGeometry}" Fill="{DynamicResource DownloadBrush}" VerticalAlignment="Center" Margin="8,0,6,0" />
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource MutedTextStyle}" Text="{loc:Tr Status.Total}" Margin="24,0,0,0" />
+                <TextBlock Style="{StaticResource MutedTextStyle}" Text="{Binding ModeText}" />
             </DockPanel>
         </Border>
 
         <!-- Process list -->
-        <DataGrid ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" Margin="10">
+        <DataGrid ItemsSource="{Binding EntriesView}" AutoGenerateColumns="False" Margin="16,0,16,16" RowHeight="36"
+                  IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" CanUserReorderColumns="False" SelectionMode="Single"
+                  AutomationProperties.Name="{loc:Tr Col.Process}">
             <DataGrid.Columns>
-                <DataGridTemplateColumn Header="{loc:Tr Col.Process}" Width="2*" SortMemberPath="ProcessName">
+                <DataGridTemplateColumn Header="{loc:Tr Col.Process}" Width="*" MinWidth="160" SortMemberPath="ProcessName">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding ProcessName}" VerticalAlignment="Center" Margin="6,0"
-                                       TextTrimming="CharacterEllipsis" HorizontalAlignment="Stretch"
-                                       ToolTip="{Binding ProcessName}">
+                            <TextBlock Text="{Binding ProcessName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                        <Setter Property="ToolTip" Value="{Binding ProcessName}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsRunning}" Value="False">
-                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                 <Setter Property="ToolTip" Value="{loc:Tr Tooltip.NotRunning}" />
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -116,59 +120,71 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTemplateColumn Header="{loc:Tr Col.Protocol}" Width="104" SortMemberPath="Protocol">
+                <DataGridTemplateColumn Header="{loc:Tr Col.Protocol}" Width="128" SortMemberPath="Protocol">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <ComboBox Margin="2" Height="26"
-                                      SelectedItem="{Binding Protocol, UpdateSourceTrigger=PropertyChanged}"
+                            <ComboBox MinHeight="28" Height="28" VerticalAlignment="Center" FontSize="12" Padding="8,2"
+                                      SelectedValue="{Binding Protocol, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Value" DisplayMemberPath="Name"
                                       ItemsSource="{Binding DataContext.ProtocolOptions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTextColumn Width="128" SortMemberPath="DownloadLimit"
-                                    Binding="{Binding DownloadLimit, UpdateSourceTrigger=LostFocus, StringFormat=0.#}">
-                    <DataGridTextColumn.Header>
+                <DataGridTemplateColumn Width="136" SortMemberPath="DownloadLimit">
+                    <DataGridTemplateColumn.Header>
                         <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.DownLimit}">
-                            <Path Data="{StaticResource DownArrowGeometry}" Fill="{StaticResource DownArrowBrush}"
-                                  Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,5,0" />
-                            <TextBlock VerticalAlignment="Center"><Run Text="{loc:Tr Col.Down}" /><Run Text=" " /><Run Text="{Binding Label, Source={x:Static common:DisplayUnits.Instance}, Mode=OneWay}" /></TextBlock>
+                            <Path Data="{StaticResource DownArrowGeometry}" Fill="{DynamicResource DownloadBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{loc:Tr Col.Down}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label, Source={x:Static common:DisplayUnits.Instance}, Mode=OneWay}" VerticalAlignment="Center" Margin="4,0,0,0" />
                         </StackPanel>
-                    </DataGridTextColumn.Header>
-                </DataGridTextColumn>
-                <DataGridTextColumn Width="88" IsReadOnly="True" SortMemberPath="CurrentDownloadBps" Binding="{Binding CurrentDownload}">
+                    </DataGridTemplateColumn.Header>
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBox Text="{Binding DownloadLimitText, UpdateSourceTrigger=LostFocus}" Tag="{loc:Tr Limit.None}" ToolTip="{loc:Tr Tooltip.DownLimit}"
+                                     Style="{StaticResource LimitBoxStyle}" PreviewKeyDown="OnLimitKeyDown" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <DataGridTextColumn Width="104" IsReadOnly="True" SortMemberPath="CurrentDownloadBps" Binding="{Binding CurrentDownload}" ElementStyle="{StaticResource RateTextStyle}">
                     <DataGridTextColumn.Header>
                         <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.DownLive}">
-                            <Path Data="{StaticResource DownArrowGeometry}" Fill="{StaticResource DownArrowBrush}"
-                                  Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,5,0" />
-                            <TextBlock Text="{loc:Tr Col.Live}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </DataGridTextColumn.Header>
-                </DataGridTextColumn>
-                <DataGridTextColumn Width="128" SortMemberPath="UploadLimit"
-                                    Binding="{Binding UploadLimit, UpdateSourceTrigger=LostFocus, StringFormat=0.#}">
-                    <DataGridTextColumn.Header>
-                        <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.UpLimit}">
-                            <Path Data="{StaticResource UpArrowGeometry}" Fill="{StaticResource UpArrowBrush}"
-                                  Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,5,0" />
-                            <TextBlock VerticalAlignment="Center"><Run Text="{loc:Tr Col.Up}" /><Run Text=" " /><Run Text="{Binding Label, Source={x:Static common:DisplayUnits.Instance}, Mode=OneWay}" /></TextBlock>
-                        </StackPanel>
-                    </DataGridTextColumn.Header>
-                </DataGridTextColumn>
-                <DataGridTextColumn Width="88" IsReadOnly="True" SortMemberPath="CurrentUploadBps" Binding="{Binding CurrentUpload}">
-                    <DataGridTextColumn.Header>
-                        <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.UpLive}">
-                            <Path Data="{StaticResource UpArrowGeometry}" Fill="{StaticResource UpArrowBrush}"
-                                  Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <Path Data="{StaticResource DownArrowGeometry}" Fill="{DynamicResource DownloadBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBlock Text="{loc:Tr Col.Live}" VerticalAlignment="Center" />
                         </StackPanel>
                     </DataGridTextColumn.Header>
                 </DataGridTextColumn>
 
-                <DataGridTemplateColumn Header="" Width="72">
+                <DataGridTemplateColumn Width="136" SortMemberPath="UploadLimit">
+                    <DataGridTemplateColumn.Header>
+                        <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.UpLimit}">
+                            <Path Data="{StaticResource UpArrowGeometry}" Fill="{DynamicResource UploadBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{loc:Tr Col.Up}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label, Source={x:Static common:DisplayUnits.Instance}, Mode=OneWay}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        </StackPanel>
+                    </DataGridTemplateColumn.Header>
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <Button Content="{loc:Tr Col.Clear}" Margin="3" Padding="6,2"
+                            <TextBox Text="{Binding UploadLimitText, UpdateSourceTrigger=LostFocus}" Tag="{loc:Tr Limit.None}" ToolTip="{loc:Tr Tooltip.UpLimit}"
+                                     Style="{StaticResource LimitBoxStyle}" PreviewKeyDown="OnLimitKeyDown" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <DataGridTextColumn Width="104" IsReadOnly="True" SortMemberPath="CurrentUploadBps" Binding="{Binding CurrentUpload}" ElementStyle="{StaticResource RateTextStyle}">
+                    <DataGridTextColumn.Header>
+                        <StackPanel Orientation="Horizontal" ToolTip="{loc:Tr Tooltip.UpLive}">
+                            <Path Data="{StaticResource UpArrowGeometry}" Fill="{DynamicResource UploadBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{loc:Tr Col.Live}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </DataGridTextColumn.Header>
+                </DataGridTextColumn>
+
+                <DataGridTemplateColumn Width="48" CanUserResize="False" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource RowIconButtonStyle}" Content="&#xE711;" HorizontalAlignment="Center"
+                                    ToolTip="{loc:Tr Col.Clear}" AutomationProperties.Name="{loc:Tr Col.Clear}"
                                     Visibility="{Binding HasLimit, Converter={conv:BoolToVisibilityConverter}}"
                                     Command="{Binding DataContext.ClearLimitCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
                                     CommandParameter="{Binding}" />
@@ -178,4 +194,4 @@
             </DataGrid.Columns>
         </DataGrid>
     </DockPanel>
-</ctrl:ThemedWindow>
+</app:AppWindow>

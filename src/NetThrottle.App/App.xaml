@@ -1,7 +1,16 @@
 <Application x:Class="NetThrottle.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:NetThrottle.App">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Shared look (colors, controls, windows). This app's colors are in Themes/ and are added by AppearanceService. -->
+                <ResourceDictionary Source="pack://application:,,,/Hwans.Wpf;component/Theme/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Direction arrows, drawn on whole pixels. -->
+            <Geometry x:Key="DownArrowGeometry">M4,0 L8,0 L8,6 L12,6 L6,12 L0,6 L4,6 Z</Geometry>
+            <Geometry x:Key="UpArrowGeometry">M4,12 L8,12 L8,6 L12,6 L6,0 L0,6 L4,6 Z</Geometry>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

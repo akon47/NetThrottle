@@ -152,6 +152,10 @@ Function un.onInit
 FunctionEnd
 
 Section Uninstall
+  ; An update runs this silently and must keep the "Start with Windows" task.
+  IfSilent +2
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN NetThrottle /F'
+
   Delete "$INSTDIR\uninst.exe"
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\WinDivert.dll"

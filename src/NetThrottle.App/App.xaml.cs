@@ -3,7 +3,9 @@ using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using H.NotifyIcon;
 using NetThrottle.App.Dialogs;
 using NetThrottle.App.Localization;
@@ -20,8 +22,11 @@ namespace NetThrottle.App;
 public partial class App : Application
 {
     private const string InstanceMutexName = @"Global\NetThrottle.SingleInstance.{F1C6E2B8-7A4E-4C2E-9E4B-2B8D5C9A1F30}";
+    private const string ShowSignalName = @"Local\NetThrottle.Show.{F1C6E2B8-7A4E-4C2E-9E4B-2B8D5C9A1F30}";
 
     private Mutex? _instanceMutex;
+    private EventWaitHandle? _showSignal;
+    private RegisteredWaitHandle? _showWait;
     private EngineController? _engine;
     private MainViewModel? _viewModel;
     private SettingsService? _settings;
@@ -29,39 +34,59 @@ public partial class App : Application
     private TaskbarIcon? _tray;
     private bool _exiting;
     private bool _trayHintShown;
+    private bool _checkingForUpdates;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
+        if (Diagnostics.ScreenshotMode.TryRun(this, e.Args)) return;
+
+        // Created before the mutex, so whoever loses the race finds the winner's signal.
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignalName);
         _instanceMutex = new Mutex(true, InstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            MessageBox.Show("NetThrottle is already running.", "NetThrottle",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            _showSignal.Set(); // the running copy brings its window up
             Shutdown();
             return;
         }
+        _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal,
+            (_, _) => Dispatcher.BeginInvoke(ShowMainWindow), null, Timeout.Infinite, executeOnlyOnce: false);
 
         // The window is hidden (not closed) when the user clicks X, so the app
         // must stay alive until we shut it down explicitly from the tray.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            // Limits stay in force: a mistake in the window is no reason to end the engine.
+            args.Handled = true;
+            StyledMessageBox.Error(MainWindow, "NetThrottle", args.Exception.Message);
+        };
 
         _engine = new EngineController();
         _settings = new SettingsService();
         var settings = _settings;
         LocalizationService.Instance.Initialize(
             Path.Combine(AppContext.BaseDirectory, "locales"), settings.Current.Language);
+        AppearanceService.Apply(settings.Current.Theme, settings.Current.Glass);
         var processes = new ProcessListProvider();
         _updates = new GitHubUpdateService();
 
         _viewModel = new MainViewModel(_engine, settings, processes);
 
+        _ = Task.Run(() =>
+        {
+            ProtectedTempFolder.CleanUp();
+            AutoStartService.RepairOutdatedTask();
+        });
+
         var window = new MainWindow { DataContext = _viewModel };
         window.Closing += OnWindowClosing;
-        _viewModel.Notification += message => window.Dispatcher.Invoke(() =>
-            StyledMessageBox.Info(window, "NetThrottle", message));
-        _viewModel.RequestUpdateCheck += () => window.Dispatcher.Invoke(() => _ = CheckForUpdatesAsync(manual: true));
+        _viewModel.Notification += message => window.Dispatcher.BeginInvoke(() =>
+            StyledMessageBox.Error(window, "NetThrottle", message));
+        _viewModel.RequestUpdateCheck += () => _ = CheckForUpdatesAsync(manual: true);
         MainWindow = window;
         RestoreWindowPlacement(window, settings.Current);
 
@@ -69,14 +94,18 @@ public partial class App : Application
         if (!settings.Current.StartMinimized)
             window.Show();
 
+        // A saved "on" that could not be restored has to be told now that somebody listens.
+        _viewModel.RestoreEngine();
+
         _ = CheckForUpdatesAsync(manual: false);
     }
 
     private async Task CheckForUpdatesAsync(bool manual)
     {
         var loc = LocalizationService.Instance;
-        var owner = MainWindow;
-        if (_updates is not { } updates) return;
+        var owner = Windows.OfType<SettingsWindow>().FirstOrDefault() ?? MainWindow;
+        if (_updates is not { } updates || _checkingForUpdates) return;
+        _checkingForUpdates = true;
 
         try
         {
@@ -90,7 +119,7 @@ public partial class App : Application
             string version = "v" + (result.LatestVersion?.ToString(3) ?? result.Tag?.TrimStart('v', 'V') ?? string.Empty);
 
             // Portable build: no in-place install — offer the download page.
-            if (!updates.CanSelfInstall || result.SetupAssetUrl is null)
+            if (!updates.CanSelfInstall || result.SetupAssetUrl is null || result.SetupAssetSha256 is null)
             {
                 if (StyledMessageBox.Confirm(owner, loc["Update.Title"], loc.Format("Update.PortableConfirmFormat", version)))
                     updates.OpenReleasePage(result);
@@ -131,6 +160,10 @@ public partial class App : Application
         {
             if (manual) StyledMessageBox.Error(owner, loc["Update.Title"], ex.Message);
         }
+        finally
+        {
+            _checkingForUpdates = false;
+        }
     }
 
     private static void RestoreWindowPlacement(Window window, NetThrottle.Core.Settings.AppSettings s)
@@ -169,23 +202,27 @@ public partial class App : Application
         _settings.Save();
     }
 
+    internal static ContextMenu CreateTrayMenu(Action open, Action exit)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("Tray.Open", open));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Tray.Exit", exit));
+        return menu;
+
+        static MenuItem Item(string key, Action action)
+        {
+            var item = new MenuItem();
+            item.SetBinding(HeaderedItemsControl.HeaderProperty,
+                new Binding($"[{key}]") { Source = LocalizationService.Instance });
+            item.Click += (_, _) => action();
+            return item;
+        }
+    }
+
     private void CreateTrayIcon()
     {
-        var loc = LocalizationService.Instance;
-        var theme = new ResourceDictionary { Source = new Uri("pack://application:,,,/Themes/DarkTheme.xaml") };
-
-        // A WPF context menu, dark-styled from the shared theme (the menu lives
-        // outside the window tree, so it carries its own theme dictionary).
-        var menu = new ContextMenu { Style = theme[typeof(ContextMenu)] as Style };
-        menu.Resources.MergedDictionaries.Add(theme);
-
-        var open = new MenuItem { Header = loc["Tray.Open"] };
-        open.Click += (_, _) => ShowMainWindow();
-        var exit = new MenuItem { Header = loc["Tray.Exit"] };
-        exit.Click += (_, _) => ExitApplication();
-        menu.Items.Add(open);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(exit);
+        var menu = CreateTrayMenu(ShowMainWindow, ExitApplication);
 
         _tray = new TaskbarIcon
         {
@@ -202,7 +239,31 @@ public partial class App : Application
 
         _tray.TrayLeftMouseUp += (_, _) => ShowMainWindow();
         _tray.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
-        _tray.ForceCreate();
+        ShowTrayIcon(_tray);
+    }
+
+    /// <summary>Right after sign-in the taskbar may not exist yet. The limits must not wait for
+    /// it: the icon is tried again until it can be shown.</summary>
+    private static void ShowTrayIcon(TaskbarIcon tray)
+    {
+        if (TryShow()) return;
+
+        var retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        retry.Tick += (_, _) => { if (tray.IsDisposed || TryShow()) retry.Stop(); };
+        retry.Start();
+
+        bool TryShow()
+        {
+            try
+            {
+                tray.ForceCreate();
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
@@ -226,7 +287,7 @@ public partial class App : Application
     {
         if (MainWindow is not { } window) return;
         window.Show();
-        window.WindowState = WindowState.Normal;
+        if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window); // back to maximized if it was
         window.Activate();
         window.Topmost = true;
         window.Topmost = false;
@@ -235,6 +296,7 @@ public partial class App : Application
     private void ExitApplication()
     {
         _exiting = true;
+        if (MainWindow is { } window) SaveWindowPlacement(window);
         if (_tray is not null)
         {
             _tray.Visibility = Visibility.Collapsed;
@@ -244,12 +306,21 @@ public partial class App : Application
         Shutdown();
     }
 
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (e.Cancel) return;
+        _exiting = true;
+        if (MainWindow is { } window) SaveWindowPlacement(window);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
-        if (MainWindow is { } window) SaveWindowPlacement(window);
         _viewModel?.Shutdown();
         _engine?.Dispose();
         _tray?.Dispose();
+        _showWait?.Unregister(null);
+        _showSignal?.Dispose();
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }

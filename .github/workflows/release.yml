@@ -11,8 +11,6 @@ permissions:
 
 env:
   PROJECT: src/NetThrottle.App/NetThrottle.App.csproj
-  WINDIVERT_TAG: v2.2.2
-  WINDIVERT_ZIP: WinDivert-2.2.2-A.zip
 
 jobs:
   release:
@@ -25,7 +23,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Resolve version from tag
         shell: pwsh
@@ -34,6 +32,10 @@ jobs:
           if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Tag must look like vMAJOR.MINOR.PATCH (got '${{ github.ref_name }}')." }
           "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Building NetThrottle $ver"
+
+      # Never publish a build whose tests fail.
+      - name: Test
+        run: dotnet test tests/NetThrottle.Tests/NetThrottle.Tests.csproj -c Release
 
       - name: Publish (self-contained single file)
         shell: pwsh
@@ -49,17 +51,9 @@ jobs:
             -o publish
 
       - name: Fetch WinDivert native files
-        shell: pwsh
-        run: |
-          $url = "https://github.com/basil00/WinDivert/releases/download/$env:WINDIVERT_TAG/$env:WINDIVERT_ZIP"
-          Invoke-WebRequest -Uri $url -OutFile windivert.zip
-          Expand-Archive windivert.zip -DestinationPath windivert
-          $dll = Get-ChildItem windivert -Recurse -Filter WinDivert.dll   | Where-Object FullName -match '\\x64\\' | Select-Object -First 1
-          $sys = Get-ChildItem windivert -Recurse -Filter WinDivert64.sys | Select-Object -First 1
-          if (-not $dll -or -not $sys) { throw "Could not locate WinDivert x64 binaries in the archive." }
-          Copy-Item $dll.FullName publish/WinDivert.dll -Force
-          Copy-Item $sys.FullName publish/WinDivert64.sys -Force
-          Get-ChildItem publish | Select-Object Name, Length
+        uses: ./.github/actions/fetch-windivert
+        with:
+          destination: publish
 
       - name: Build portable zip
         shell: pwsh

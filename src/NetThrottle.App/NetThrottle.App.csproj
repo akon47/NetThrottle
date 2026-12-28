@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -13,16 +13,21 @@
     <RootNamespace>NetThrottle.App</RootNamespace>
     <Product>NetThrottle</Product>
     <!-- CI overrides these via -p:Version from the git tag (vX.Y.Z). -->
-    <Version>1.0.3</Version>
-    <AssemblyVersion>1.0.3.0</AssemblyVersion>
-    <FileVersion>1.0.3.0</FileVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetThrottle.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Hwans.Wpf\Hwans.Wpf.csproj" />
     <ProjectReference Include="..\NetThrottle.Core\NetThrottle.Core.csproj" />
     <ProjectReference Include="..\NetThrottle.Engine\NetThrottle.Engine.csproj" />
   </ItemGroup>

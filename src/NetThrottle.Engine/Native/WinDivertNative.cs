@@ -40,6 +40,17 @@ internal static class WinDivertNative
         Reflect = 4,
     }
 
+    public const int ERROR_INVALID_HANDLE = 6;
+    public const int ERROR_NO_DATA = 232;
+    public const int ERROR_OPERATION_ABORTED = 995;
+
+    public enum ShutdownHow
+    {
+        Receive = 1,
+        Send = 2,
+        Both = 3,
+    }
+
     public enum Param
     {
         QueueLength = 0,
@@ -108,6 +119,12 @@ internal static class WinDivertNative
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool WinDivertSendEx(nint handle, byte[] packet, uint packetLen, out uint writeLen,
         ulong flags, [In] Address[] address, uint addrLen, nint overlapped);
+
+    /// <summary>Stops capturing. Packets that are already queued can still be received; after
+    /// the last one, receiving fails with <see cref="ERROR_NO_DATA"/>.</summary>
+    [DllImport(Dll, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool WinDivertShutdown(nint handle, ShutdownHow how);
 
     [DllImport(Dll, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

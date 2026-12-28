@@ -1,0 +1,29 @@
+name: Fetch WinDivert
+description: Downloads the pinned WinDivert release, checks its hash and copies the two x64 files.
+
+inputs:
+  destination:
+    description: Folder that receives WinDivert.dll and WinDivert64.sys
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        DESTINATION: ${{ inputs.destination }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $url = 'https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip'
+        # A kernel driver goes into every release: never take a file that is not exactly this one.
+        $expected = '63cb41763bb4b20f600b6de04e991a9c2be73279e317d4d82f237b150c5f3f15'
+        Invoke-WebRequest -Uri $url -OutFile windivert.zip
+        $actual = (Get-FileHash windivert.zip -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "WinDivert has an unexpected hash: $actual" }
+
+        Expand-Archive windivert.zip -DestinationPath windivert -Force
+        $dll = Get-ChildItem windivert -Recurse -Filter WinDivert.dll   | Where-Object FullName -match '\\x64\\' | Select-Object -First 1
+        $sys = Get-ChildItem windivert -Recurse -Filter WinDivert64.sys | Select-Object -First 1
+        if (-not $dll -or -not $sys) { throw 'Could not locate the WinDivert x64 binaries in the archive.' }
+        New-Item -ItemType Directory -Force $env:DESTINATION | Out-Null
+        Copy-Item $dll.FullName, $sys.FullName $env:DESTINATION -Force
